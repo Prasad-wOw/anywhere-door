@@ -184,42 +184,44 @@ const PdfPageCanvas: React.FC<PdfPageCanvasProps> = React.memo(
     useEffect(() => {
       if (!docId || !visible) return;
       let cancelled = false;
+      const timer = window.setTimeout(() => {
+        void (async () => {
+          try {
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+            const rendered = await renderPdfPageWithMupdf(docId, pageNumber, zoom * dpr);
+            if (cancelled) return;
 
-      void (async () => {
-        try {
-          const dpr = Math.min(window.devicePixelRatio || 1, 2);
-          const rendered = await renderPdfPageWithMupdf(docId, pageNumber, zoom * dpr);
-          if (cancelled) return;
-
-          const canvas = canvasRef.current;
-          if (canvas) {
-            const ctx = canvas.getContext('2d');
-            if (ctx) {
-              canvas.width = rendered.width;
-              canvas.height = rendered.height;
-              const imgData = new ImageData(
-                new Uint8ClampedArray(rendered.rgbaBuffer),
-                rendered.width,
-                rendered.height
-              );
-              ctx.putImageData(imgData, 0, 0);
-              if (onSnapshot) {
-                try {
-                  onSnapshot(pageNumber, canvas.toDataURL('image/webp', 0.9));
-                } catch {
-                  // ignore snapshot failure
+            const canvas = canvasRef.current;
+            if (canvas) {
+              const ctx = canvas.getContext('2d');
+              if (ctx) {
+                canvas.width = rendered.width;
+                canvas.height = rendered.height;
+                const imgData = new ImageData(
+                  new Uint8ClampedArray(rendered.rgbaBuffer),
+                  rendered.width,
+                  rendered.height
+                );
+                ctx.putImageData(imgData, 0, 0);
+                if (onSnapshot) {
+                  try {
+                    onSnapshot(pageNumber, canvas.toDataURL('image/webp', 0.9));
+                  } catch {
+                    // ignore snapshot failure
+                  }
                 }
               }
             }
+            setSpans(rendered.spans);
+          } catch {
+            // cancelled render or worker disposal
           }
-          setSpans(rendered.spans);
-        } catch {
-          // cancelled render or worker disposal
-        }
-      })();
+        })();
+      }, 85);
 
       return () => {
         cancelled = true;
+        window.clearTimeout(timer);
       };
     }, [docId, pageNumber, zoom, visible, onSnapshot]);
 

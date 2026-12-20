@@ -1,6 +1,6 @@
 {
   "name": "anywhere-door-reading-room",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "private": true,
   "description": "Anywhere Door Reading Room — Dedicated PDF & EPUB reader Chrome extension",
   "scripts": {
