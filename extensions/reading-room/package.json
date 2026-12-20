@@ -1,0 +1,35 @@
+{
+  "name": "anywhere-door-reading-room",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Anywhere Door Reading Room — Dedicated PDF & EPUB reader Chrome extension",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "tauri": "tauri",
+    "tauri:dev": "tauri dev",
+    "tauri:build": "tauri build"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.13.0",
+    "jszip": "^3.10.1",
+    "lucide-react": "^0.475.0",
+    "mammoth": "^1.13.1",
+    "mupdf": "^1.28.6",
+    "page-flip": "^2.0.7",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1",
+    "@types/react": "^19.0.8",
+    "@types/react-dom": "^19.0.3",
+    "@vitejs/plugin-react": "^4.3.4",
+    "jsdom": "^29.1.1",
+    "typescript": "^5.7.3",
+    "vite": "^6.1.0",
+    "vitest": "^3.0.5"
+  }
+}

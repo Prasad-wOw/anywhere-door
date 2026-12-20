@@ -1,0 +1,21 @@
+# Dependencies
+node_modules/
+extensions/*/node_modules/
+
+# Build outputs
+dist/
+extensions/*/dist/
+src-tauri/target/
+extensions/*/src-tauri/target/
+
+# Logs & temp
+*.log
+.DS_Store
+Thumbs.db
+.env
+.env.local
+.env.*.local
+
+# Editor
+.vscode/
+.idea/

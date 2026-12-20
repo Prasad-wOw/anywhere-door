@@ -1,0 +1,45 @@
+{
+  "manifest_version": 3,
+  "name": "Anywhere Door",
+  "version": "1.0.0",
+  "description": "Personal spatial desktop launcher, widgets, Excalidraw canvas, media Rooms, and live browser bookmarks on every new tab.",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "action": {
+    "default_title": "Open Anywhere Door",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    }
+  },
+  "chrome_url_overrides": {
+    "newtab": "index.html"
+  },
+  "background": {
+    "service_worker": "sw.js"
+  },
+  "permissions": [
+    "bookmarks",
+    "declarativeNetRequest",
+    "favicon",
+    "identity",
+    "management",
+    "storage",
+    "unlimitedStorage"
+  ],
+  "externally_connectable": {
+    "ids": ["*"],
+    "matches": ["http://127.0.0.1/*", "http://localhost/*"]
+  },
+  "host_permissions": [
+    "https://*/*",
+    "http://*/*"
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self'"
+  }
+}
