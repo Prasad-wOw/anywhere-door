@@ -490,8 +490,9 @@ export const StPageFlipBook = React.forwardRef<StPageFlipBookHandle, StPageFlipB
       const viewportEl = stageEl.closest('.rr-reader-canvas-host') as HTMLElement | null;
       const rawW = viewportEl?.offsetWidth || window.innerWidth;
       const rawH = viewportEl?.offsetHeight || window.innerHeight - 60;
-      const availW = Math.max(320, rawW - 120);
-      const availH = Math.max(240, rawH - 48);
+      const isNarrow = rawW < 700;
+      const availW = Math.max(260, rawW - (isNarrow ? 24 : 120));
+      const availH = Math.max(240, rawH - (isNarrow ? 32 : 48));
 
       let pageW = 420;
       let pageH = 580;
@@ -499,7 +500,8 @@ export const StPageFlipBook = React.forwardRef<StPageFlipBookHandle, StPageFlipB
       if (isAnyPaged) {
         const refSize = pdfPageSizesRef.current[0] || { width: 612, height: 792 };
         const aspect = refSize.width / Math.max(1, refSize.height);
-        let fitW = Math.min(Math.floor(availW / 2), Math.round(availH * aspect));
+        const targetCols = isNarrow ? 1 : 2;
+        let fitW = Math.min(Math.floor(availW / targetCols), Math.round(availH * aspect));
         fitW = Math.max(180, fitW);
         const fitH = Math.round(fitW / aspect);
         baseFitRef.current = { w: fitW, h: fitH };
@@ -508,7 +510,9 @@ export const StPageFlipBook = React.forwardRef<StPageFlipBookHandle, StPageFlipB
         pageW = Math.max(150, Math.round(fitW * zoomRatio));
         pageH = Math.max(200, Math.round(fitH * zoomRatio));
       } else {
-        const epubFitW = Math.max(220, Math.min(520, Math.floor(availW / 2)));
+        const epubFitW = isNarrow
+          ? Math.max(260, availW)
+          : Math.max(220, Math.min(520, Math.floor(availW / 2)));
         const epubFitH = Math.max(240, Math.min(720, availH));
         baseFitRef.current = { w: epubFitW, h: epubFitH };
         pageW = epubFitW;
@@ -519,9 +523,10 @@ export const StPageFlipBook = React.forwardRef<StPageFlipBookHandle, StPageFlipB
         prev.pageW === pageW && prev.pageH === pageH ? prev : { pageW, pageH }
       );
 
-      host.style.width = `${pageW * 2}px`;
+      const spreadWidth = isNarrow ? pageW : pageW * 2;
+      host.style.width = `${spreadWidth}px`;
       host.style.height = `${pageH}px`;
-      bookEl.style.width = `${pageW * 2}px`;
+      bookEl.style.width = `${spreadWidth}px`;
       bookEl.style.height = `${pageH}px`;
 
       let pageNodes: HTMLElement[] = [];
@@ -758,8 +763,8 @@ export const StPageFlipBook = React.forwardRef<StPageFlipBookHandle, StPageFlipB
         drawShadow: true,
         maxShadowOpacity: 0.45,
         flippingTime: 620,
-        usePortrait: false,
-        showCover: Boolean(showCover),
+        usePortrait: isNarrow,
+        showCover: isNarrow ? false : Boolean(showCover),
         autoSize: false,
         showPageCorners: true,
         useMouseEvents: true,
@@ -932,12 +937,19 @@ export const StPageFlipBook = React.forwardRef<StPageFlipBookHandle, StPageFlipB
       isAnyPaged && settledZoom > 0 ? pdfZoom / settledZoom : 1;
     const isLiveZooming = Math.abs(liveVisualScale - 1) > 0.005;
 
-    const coverShiftX =
-      coverSide === 'front'
-        ? -Math.round(leafMetrics.pageW / 2)
-        : coverSide === 'back'
-        ? Math.round(leafMetrics.pageW / 2)
-        : 0;
+    const isNarrowView =
+      (stageRef.current?.closest('.rr-reader-canvas-host') as HTMLElement | null)?.offsetWidth !==
+        undefined &&
+      ((stageRef.current?.closest('.rr-reader-canvas-host') as HTMLElement | null)?.offsetWidth ||
+        1000) < 700;
+
+    const coverShiftX = isNarrowView
+      ? 0
+      : coverSide === 'front'
+      ? -Math.round(leafMetrics.pageW / 2)
+      : coverSide === 'back'
+      ? Math.round(leafMetrics.pageW / 2)
+      : 0;
 
     return (
       <div

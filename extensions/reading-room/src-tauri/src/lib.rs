@@ -2,7 +2,9 @@ use serde::Serialize;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use tauri::{Emitter, Manager, State};
+#[cfg(desktop)]
+use tauri::{Emitter, Manager};
+use tauri::State;
 
 const SUPPORTED_EXTS: &[&str] = &["pdf", "epub", "docx", "pptx"];
 
@@ -82,22 +84,26 @@ fn read_local_file(path: String) -> Result<LocalFilePayload, String> {
 pub fn run() {
     let initial_files = extract_supported_paths(std::env::args());
 
-    tauri::Builder::default()
-        .manage(PendingFiles(Mutex::new(initial_files)))
-        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
-            let paths = extract_supported_paths(args);
-            if !paths.is_empty() {
-                if let Some(pending) = app.try_state::<PendingFiles>() {
-                    let mut guard = pending.0.lock().unwrap_or_else(|e| e.into_inner());
-                    guard.extend(paths.clone());
-                }
-                let _ = app.emit("open-files", paths);
+    let builder = tauri::Builder::default()
+        .manage(PendingFiles(Mutex::new(initial_files)));
+
+    #[cfg(desktop)]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+        let paths = extract_supported_paths(args);
+        if !paths.is_empty() {
+            if let Some(pending) = app.try_state::<PendingFiles>() {
+                let mut guard = pending.0.lock().unwrap_or_else(|e| e.into_inner());
+                guard.extend(paths.clone());
             }
-            if let Some(win) = app.get_webview_window("main") {
-                let _ = win.unminimize();
-                let _ = win.set_focus();
-            }
-        }))
+            let _ = app.emit("open-files", paths);
+        }
+        if let Some(win) = app.get_webview_window("main") {
+            let _ = win.unminimize();
+            let _ = win.set_focus();
+        }
+    }));
+
+    builder
         .invoke_handler(tauri::generate_handler![take_pending_files, read_local_file])
         .run(tauri::generate_context!())
         .expect("error while running Reading Room");

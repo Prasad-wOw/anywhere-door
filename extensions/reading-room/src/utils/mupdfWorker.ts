@@ -42,8 +42,11 @@ type MupdfModule = typeof import('mupdf');
 let mupdfPromise: Promise<MupdfModule> | null = null;
 let configuredWasmUrl = '';
 const openDocs = new Map<string, any>();
-const MAX_OPEN_DOCS = 3;
-const MAX_PIXMAP_PIXELS = 4_000_000;
+const isLikelyMobile =
+  typeof self !== 'undefined' &&
+  /Android|iPhone|iPad|iPod|Mobile/i.test((self as any).navigator?.userAgent || '');
+const MAX_OPEN_DOCS = isLikelyMobile ? 2 : 3;
+const MAX_PIXMAP_PIXELS = isLikelyMobile ? 2_200_000 : 4_000_000;
 
 function evictOldDocsIfNeeded(mupdf: MupdfModule): void {
   while (openDocs.size >= MAX_OPEN_DOCS) {
