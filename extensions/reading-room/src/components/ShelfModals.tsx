@@ -325,7 +325,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
               <span>Organize into Shelves</span>
               {customShelves.length === 0 ? (
                 <p className="rr-muted-hint">
-                  Always visible in <strong>All in One</strong>. Create custom shelves to group books
+                  Always visible in <strong>All books</strong>. Create custom shelves to group books
                   further.
                 </p>
               ) : (

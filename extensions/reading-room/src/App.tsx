@@ -82,6 +82,15 @@ export const App: React.FC = () => {
   const [zenBarsRevealed, setZenBarsRevealed] = useState(false);
   const zenHideTimerRef = useRef<number | null>(null);
   const panelsWrapRef = useRef<HTMLDivElement>(null);
+  const tabStripRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    const el = tabStripRef.current?.querySelector<HTMLElement>('.rr-app-tab.active');
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
+    }
+  }, [hydrated, activeTabId, tabs.length]);
 
   const showNotice = useCallback((msg: string) => {
     setNoticeBanner(msg);
@@ -968,6 +977,10 @@ export const App: React.FC = () => {
   }
 
   const activeTab = tabs.find((t) => t.id === activeTabId) || tabs[0];
+  const activeTabTheme =
+    activeTab?.type === 'book'
+      ? activeTab.readerSettings?.theme || state.reader.theme
+      : 'library';
   const splitTab =
     splitTabId && splitTabId !== activeTab?.id
       ? tabs.find((t) => t.id === splitTabId) || null
@@ -1038,6 +1051,7 @@ export const App: React.FC = () => {
 
   return (
     <div
+      data-tab-theme={activeTabTheme}
       className={`rr-app-shell ${isZenBookActive ? 'is-zen' : ''} ${
         isZenBookActive && zenBarsRevealed ? 'is-zen-revealed' : ''
       }`}
@@ -1057,7 +1071,16 @@ export const App: React.FC = () => {
         onMouseEnter={isZenBookActive ? revealZenBars : undefined}
         onMouseLeave={isZenBookActive ? scheduleHideZenBars : undefined}
       >
-        <div className="rr-tabs-strip" role="tablist">
+        <div
+          ref={tabStripRef}
+          className="rr-tabs-strip"
+          role="tablist"
+          onWheel={(e) => {
+            if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+              e.currentTarget.scrollLeft += e.deltaY;
+            }
+          }}
+        >
           {tabs.map((tab) => {
             const isActive = tab.id === activeTab?.id;
             const isSplitPane = splitTab?.id === tab.id;
@@ -1175,17 +1198,17 @@ export const App: React.FC = () => {
               </div>
             );
           })}
-
-          <button
-            type="button"
-            className="rr-new-tab-btn"
-            onClick={() => handleNewLibraryTab()}
-            title="New Tab — Open another book"
-            aria-label="New tab"
-          >
-            <Plus size={14} />
-          </button>
         </div>
+
+        <button
+          type="button"
+          className="rr-new-tab-btn"
+          onClick={() => handleNewLibraryTab()}
+          title="New Tab — Open another book"
+          aria-label="New tab"
+        >
+          <Plus size={14} />
+        </button>
       </nav>
 
       {noticeBanner && (
@@ -1197,7 +1220,7 @@ export const App: React.FC = () => {
         </div>
       )}
 
-      {/* Keep open tabs mounted; show 1 pane normally or 2 draggable side-by-side panes in Split View */}
+      {/* Mount only visible tab panes (1 normally, 2 in Split View) to keep RAM usage low */}
       <div
         ref={panelsWrapRef}
         className={`rr-app-tab-panels ${isSplitActive ? 'is-split' : ''}`}
@@ -1206,9 +1229,8 @@ export const App: React.FC = () => {
           const isPrimary = tab.id === activeTab?.id;
           const isSecondary = tab.id === splitTab?.id;
           const isVisible = isPrimary || isSecondary;
-          const orderStyle: React.CSSProperties = !isVisible
-            ? { display: 'none' }
-            : isSplitActive
+          if (!isVisible) return null;
+          const orderStyle: React.CSSProperties = isSplitActive
             ? {
                 order: isPrimary ? 0 : 2,
                 flexBasis: `${Math.round((isPrimary ? splitRatio : 1 - splitRatio) * 1000) / 10}%`,

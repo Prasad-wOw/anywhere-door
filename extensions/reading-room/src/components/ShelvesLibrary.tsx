@@ -25,7 +25,7 @@ import type {
   ShelfViewSettings,
   ShelfWoodStyle,
 } from '../types/reading';
-import { DEFAULT_SHELF_ID } from '../storage/readingDb';
+import { DEFAULT_SHELF_ID, RECENTS_SHELF_ID } from '../storage/readingDb';
 import { formatBytes } from '../utils/bookParsers';
 import { ShelfCardBook } from './ShelfCardBook';
 import { BookInspectorModal, ShelfEditorModal } from './ShelfModals';
@@ -135,6 +135,11 @@ export const ShelvesLibrary: React.FC<ShelvesLibraryProps> = ({
   const shelfBooksAll = useMemo(() => {
     if (!activeShelf || activeShelf.id === DEFAULT_SHELF_ID) {
       return state.books;
+    }
+    if (activeShelf.id === RECENTS_SHELF_ID) {
+      return [...state.books]
+        .filter((b) => Boolean(b.lastOpenedAt))
+        .sort((a, b) => (b.lastOpenedAt || 0) - (a.lastOpenedAt || 0));
     }
     return state.books.filter((b) => b.shelfIds.includes(activeShelf.id));
   }, [state.books, activeShelf]);
@@ -414,6 +419,8 @@ export const ShelvesLibrary: React.FC<ShelvesLibraryProps> = ({
                   const count =
                     shelf.id === DEFAULT_SHELF_ID
                       ? state.books.length
+                      : shelf.id === RECENTS_SHELF_ID
+                      ? state.books.filter((b) => Boolean(b.lastOpenedAt)).length
                       : state.books.filter((b) => b.shelfIds.includes(shelf.id)).length;
                   const active = shelf.id === activeShelf.id;
                   return (
@@ -476,6 +483,8 @@ export const ShelvesLibrary: React.FC<ShelvesLibraryProps> = ({
               {shelfBooksAll.length === 0
                 ? activeShelf.id === DEFAULT_SHELF_ID
                   ? 'Your Reading Room is ready'
+                  : activeShelf.id === RECENTS_SHELF_ID
+                  ? 'No recently opened books yet'
                   : `“${activeShelf.name}” shelf is empty`
                 : 'No books match this filter'}
             </h2>

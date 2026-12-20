@@ -42,6 +42,19 @@ type MupdfModule = typeof import('mupdf');
 let mupdfPromise: Promise<MupdfModule> | null = null;
 let configuredWasmUrl = '';
 const openDocs = new Map<string, any>();
+const MAX_OPEN_DOCS = 3;
+const MAX_PIXMAP_PIXELS = 4_000_000;
+
+function evictOldDocsIfNeeded(mupdf: MupdfModule): void {
+  while (openDocs.size >= MAX_OPEN_DOCS) {
+    const oldestKey = openDocs.keys().next().value;
+    if (!oldestKey) break;
+    const oldestDoc = openDocs.get(oldestKey);
+    openDocs.delete(oldestKey);
+    try { oldestDoc?.destroy(); } catch {}
+    try { mupdf.shrinkStore(0); } catch {}
+  }
+}
 
 async function getMupdf(wasmUrl?: string): Promise<MupdfModule> {
   if (wasmUrl && !configuredWasmUrl) {
@@ -168,7 +181,7 @@ self.onmessage = async (event: MessageEvent) => {
         }
 
         let sampledWords = 0;
-        const samplePages = Math.min(totalPages, 6);
+        const samplePages = Math.min(totalPages, 3);
         for (let i = 0; i < samplePages; i++) {
           try {
             const p = doc.loadPage(i);
@@ -207,6 +220,7 @@ self.onmessage = async (event: MessageEvent) => {
         try { existing.destroy(); } catch {}
         openDocs.delete(docId);
       }
+      evictOldDocsIfNeeded(mupdf);
       const doc = mupdf.Document.openDocument(new Uint8Array(buffer), 'application/pdf');
       openDocs.set(docId, doc);
 
@@ -244,8 +258,19 @@ self.onmessage = async (event: MessageEvent) => {
       const pageIdx = Math.max(0, Math.min(doc.countPages() - 1, pageNumber - 1));
       const page = doc.loadPage(pageIdx);
       try {
+        // Refresh LRU order
+        openDocs.delete(docId);
+        openDocs.set(docId, doc);
+        const bounds = page.getBounds();
+        const pageW = Math.max(1, bounds[2] - bounds[0]);
+        const pageH = Math.max(1, bounds[3] - bounds[1]);
+        const rawPixels = pageW * scale * pageH * scale;
+        const safeScale =
+          rawPixels > MAX_PIXMAP_PIXELS
+            ? scale * Math.sqrt(MAX_PIXMAP_PIXELS / rawPixels)
+            : scale;
         const pix = page.toPixmap(
-          mupdf.Matrix.scale(scale, scale),
+          mupdf.Matrix.scale(safeScale, safeScale),
           mupdf.ColorSpace.DeviceRGB,
           false,
           true

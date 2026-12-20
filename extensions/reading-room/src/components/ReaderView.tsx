@@ -926,23 +926,35 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
 
   useEffect(() => {
     if (!isActive) return;
-    const el = contentViewportRef.current;
-    if (!el) return;
 
+    let pinchAccum = 0;
     const handleWheel = (e: WheelEvent) => {
       if (!(e.ctrlKey || e.metaKey)) return;
       e.preventDefault();
       e.stopPropagation();
 
+      const el = contentViewportRef.current;
+      if (!el) return;
+
       if (isFlowDoc) {
         const oldFs = epubFontRef.current;
-        const nextFs = Math.min(34, Math.max(12, oldFs + (e.deltaY < 0 ? 1 : -1)));
+        const step = e.deltaY < 0 ? 1 : -1;
+        const nextFs = Math.min(34, Math.max(12, oldFs + step));
         if (nextFs !== oldFs) onUpdateSettings({ fontSize: nextFs });
         return;
       }
 
+      // Smoothly handle both discrete mouse wheel notches and fine trackpad pinch deltas
+      const rawDelta =
+        e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
+      pinchAccum += rawDelta;
+      if (Math.abs(pinchAccum) < 8) return;
+
+      const zoomSteps = Math.max(-4, Math.min(4, -pinchAccum / 100));
+      pinchAccum = 0;
+
       const oldZoom = pdfZoomRef.current;
-      const factor = e.deltaY < 0 ? 1.1 : 0.91;
+      const factor = Math.pow(1.12, zoomSteps === 0 ? (rawDelta < 0 ? 1 : -1) : zoomSteps);
       const nextZoom = Math.min(2.8, Math.max(0.5, Math.round(oldZoom * factor * 100) / 100));
       if (Math.abs(nextZoom - oldZoom) < 0.005) return;
 
@@ -973,8 +985,12 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     };
 
     window.addEventListener('wheel', handleWheel, { passive: false, capture: true });
-    return () => window.removeEventListener('wheel', handleWheel, { capture: true });
-  }, [isActive, book.format, settings.layout, onUpdateSettings]);
+    document.addEventListener('wheel', handleWheel, { passive: false, capture: true });
+    return () => {
+      window.removeEventListener('wheel', handleWheel, { capture: true });
+      document.removeEventListener('wheel', handleWheel, { capture: true });
+    };
+  }, [isActive, isFlowDoc, settings.layout, onUpdateSettings]);
 
   // Keyboard navigation + capture Ctrl +/-/0 PDF zoom
   useEffect(() => {

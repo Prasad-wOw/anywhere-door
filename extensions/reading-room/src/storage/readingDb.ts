@@ -12,17 +12,28 @@ const STORE_META = 'library_state';
 const STATE_KEY = 'reading_room_state_v1';
 
 export const DEFAULT_SHELF_ID = 'all-in-one';
+export const RECENTS_SHELF_ID = 'opened-previously';
 
 export const DEFAULT_SHELVES: Shelf[] = [
   {
     id: DEFAULT_SHELF_ID,
-    name: 'All in One',
+    name: 'All books',
     description: 'Every PDF, EPUB, DOCX, and PPTX in your personal library',
     woodStyle: 'oak',
-    accent: '#1d6f8a',
+    accent: '#7bc6de',
     isDefault: true,
     createdAt: 1,
     order: 0,
+  },
+  {
+    id: RECENTS_SHELF_ID,
+    name: 'Opened Previously',
+    description: 'Books and documents you have opened recently',
+    woodStyle: 'oak',
+    accent: '#7bc6de',
+    isDefault: true,
+    createdAt: 2,
+    order: 1,
   },
 ];
 
@@ -40,7 +51,7 @@ export const DEFAULT_SHELF_VIEW: ShelfViewSettings = {
 };
 
 export const DEFAULT_READER_SETTINGS: ReaderSettings = {
-  theme: 'ivory',
+  theme: 'slate',
   font: 'serif',
   fontSize: 18,
   lineHeight: 1.68,
@@ -135,6 +146,15 @@ function mergeLibraryState(
 
   if (!shelves.some((s) => s.id === DEFAULT_SHELF_ID)) {
     shelves.unshift({ ...DEFAULT_SHELVES[0] });
+  } else {
+    const def = shelves.find((s) => s.id === DEFAULT_SHELF_ID);
+    if (def && (!def.name || def.name === 'All in One')) {
+      def.name = 'All books';
+    }
+  }
+
+  if (!shelves.some((s) => s.id === RECENTS_SHELF_ID)) {
+    shelves.splice(1, 0, { ...DEFAULT_SHELVES[1] });
   }
 
   return {

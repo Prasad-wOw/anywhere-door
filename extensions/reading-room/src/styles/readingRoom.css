@@ -176,15 +176,84 @@ button {
   z-index: 88;
 }
 
+/* Reading-theme-synced tab bar palettes */
+.rr-app-shell {
+  --rr-tb-bg: #0f0d0b;
+  --rr-tb-border: var(--rr-border);
+  --rr-tb-tab-bg: rgba(255, 255, 255, 0.03);
+  --rr-tb-tab-hover: rgba(123, 198, 222, 0.09);
+  --rr-tb-tab-active: var(--rr-bg-elevated);
+  --rr-tb-fg: var(--rr-text);
+  --rr-tb-muted: var(--rr-muted);
+  --rr-tb-accent: var(--rr-accent);
+}
+
+.rr-app-shell[data-tab-theme='ivory'] {
+  --rr-tb-bg: #ede5d4;
+  --rr-tb-border: rgba(43, 36, 28, 0.14);
+  --rr-tb-tab-bg: rgba(43, 36, 28, 0.04);
+  --rr-tb-tab-hover: rgba(43, 36, 28, 0.08);
+  --rr-tb-tab-active: #fbf7ee;
+  --rr-tb-fg: #2b241c;
+  --rr-tb-muted: #786d5f;
+  --rr-tb-accent: #b45309;
+}
+
+.rr-app-shell[data-tab-theme='sepia'] {
+  --rr-tb-bg: #e2d1b3;
+  --rr-tb-border: rgba(58, 42, 25, 0.16);
+  --rr-tb-tab-bg: rgba(58, 42, 25, 0.05);
+  --rr-tb-tab-hover: rgba(58, 42, 25, 0.1);
+  --rr-tb-tab-active: #f1e3ca;
+  --rr-tb-fg: #3a2a19;
+  --rr-tb-muted: #7b644a;
+  --rr-tb-accent: #9a3412;
+}
+
+.rr-app-shell[data-tab-theme='forest'] {
+  --rr-tb-bg: #0c1711;
+  --rr-tb-border: rgba(215, 231, 221, 0.12);
+  --rr-tb-tab-bg: rgba(215, 231, 221, 0.04);
+  --rr-tb-tab-hover: rgba(52, 211, 153, 0.12);
+  --rr-tb-tab-active: #122019;
+  --rr-tb-fg: #d7e7dd;
+  --rr-tb-muted: #84a490;
+  --rr-tb-accent: #34d399;
+}
+
+.rr-app-shell[data-tab-theme='slate'] {
+  --rr-tb-bg: #141923;
+  --rr-tb-border: rgba(220, 228, 240, 0.12);
+  --rr-tb-tab-bg: rgba(220, 228, 240, 0.04);
+  --rr-tb-tab-hover: rgba(96, 165, 250, 0.12);
+  --rr-tb-tab-active: #1c222e;
+  --rr-tb-fg: #dce4f0;
+  --rr-tb-muted: #8c9bb5;
+  --rr-tb-accent: #60a5fa;
+}
+
+.rr-app-shell[data-tab-theme='midnight'] {
+  --rr-tb-bg: #050507;
+  --rr-tb-border: rgba(255, 255, 255, 0.1);
+  --rr-tb-tab-bg: rgba(255, 255, 255, 0.03);
+  --rr-tb-tab-hover: rgba(245, 158, 11, 0.12);
+  --rr-tb-tab-active: #0b0b0d;
+  --rr-tb-fg: #e4e4e7;
+  --rr-tb-muted: #8a8a93;
+  --rr-tb-accent: #f59e0b;
+}
+
 .rr-tabs-bar {
   height: 36px;
   padding: 5px 10px 0;
-  background: #0f0d0b;
-  border-bottom: 1px solid var(--rr-border);
+  gap: 6px;
+  background: var(--rr-tb-bg);
+  border-bottom: 1px solid var(--rr-tb-border);
   display: flex;
   align-items: flex-end;
   flex-shrink: 0;
   user-select: none;
+  transition: background 180ms ease, border-color 180ms ease;
 }
 
 .rr-tabs-strip {
@@ -192,9 +261,11 @@ button {
   align-items: center;
   gap: 4px;
   min-width: 0;
-  width: 100%;
+  flex: 1 1 auto;
   overflow-x: auto;
+  overflow-y: hidden;
   scrollbar-width: none;
+  scroll-behavior: smooth;
 }
 
 .rr-tabs-strip::-webkit-scrollbar {
@@ -206,28 +277,28 @@ button {
   align-items: center;
   gap: 2px;
   height: 30px;
+  flex: 1 1 180px;
   max-width: 220px;
-  min-width: 104px;
+  min-width: 76px;
   padding: 0 5px 0 8px;
   border-radius: 9px 9px 0 0;
   border: 1px solid transparent;
   border-bottom: none;
-  background: rgba(255, 255, 255, 0.03);
-  color: var(--rr-muted);
+  background: var(--rr-tb-tab-bg);
+  color: var(--rr-tb-muted);
   transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
-  flex-shrink: 0;
 }
 
 .rr-app-tab:hover {
-  background: rgba(123, 198, 222, 0.09);
-  color: var(--rr-text);
+  background: var(--rr-tb-tab-hover);
+  color: var(--rr-tb-fg);
 }
 
 .rr-app-tab.active {
-  background: var(--rr-bg-elevated);
-  border-color: var(--rr-border);
-  color: var(--rr-text);
-  box-shadow: 0 -2px 0 0 var(--rr-accent) inset;
+  background: var(--rr-tb-tab-active);
+  border-color: var(--rr-tb-border);
+  color: var(--rr-tb-fg);
+  box-shadow: 0 -2px 0 0 var(--rr-tb-accent) inset;
 }
 
 .rr-app-tab-main {
@@ -244,6 +315,7 @@ button {
   text-align: left;
   font-size: 12px;
   font-weight: 500;
+  color: inherit;
 }
 
 .rr-app-tab-icon {
@@ -252,7 +324,7 @@ button {
 }
 
 .rr-app-tab-icon.is-book {
-  color: var(--rr-accent);
+  color: var(--rr-tb-accent);
   opacity: 1;
 }
 
@@ -699,7 +771,7 @@ button {
   border-radius: 5px;
   border: none;
   background: transparent;
-  color: var(--rr-muted);
+  color: var(--rr-tb-muted);
   display: grid;
   place-items: center;
   padding: 0;
@@ -716,8 +788,8 @@ button {
 
 .rr-app-tab-close:hover {
   opacity: 1;
-  background: rgba(255, 255, 255, 0.14);
-  color: var(--rr-text);
+  background: var(--rr-tb-tab-hover);
+  color: var(--rr-tb-fg);
 }
 
 .rr-new-tab-btn {
@@ -728,7 +800,7 @@ button {
   border-radius: 7px;
   border: 1px solid transparent;
   background: transparent;
-  color: var(--rr-muted);
+  color: var(--rr-tb-muted);
   display: grid;
   place-items: center;
   padding: 0;
@@ -738,9 +810,9 @@ button {
 }
 
 .rr-new-tab-btn:hover {
-  background: rgba(255, 255, 255, 0.09);
-  border-color: var(--rr-border);
-  color: var(--rr-text);
+  background: var(--rr-tb-tab-hover);
+  border-color: var(--rr-tb-border);
+  color: var(--rr-tb-fg);
 }
 
 .rr-app-tab-panels {
