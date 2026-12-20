@@ -979,7 +979,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     }
   };
 
-  // Cursor-anchored Book/PDF Zoom on Ctrl+Wheel / Trackpad pinch (never zooms Chrome/WebView2 UI)
+  // Unified cursor/pinch-anchored zoom: Ctrl+Wheel, Windows/Linux touchpad pinch, macOS gesturechange, & 2-finger touch pinch
   const epubFontRef = useRef(settings.fontSize);
   epubFontRef.current = settings.fontSize;
   const onUpdateSettingsRef = useRef(onUpdateSettings);
@@ -989,33 +989,23 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   useEffect(() => {
     if (!isActive) return;
 
-    const handleWheel = (e: WheelEvent) => {
-      if (!(e.ctrlKey || e.metaKey)) return;
-      e.preventDefault();
-      e.stopPropagation();
-
+    const applyZoomFactor = (factor: number, clientX: number, clientY: number) => {
       const el = contentViewportRef.current;
-      if (!el) return;
-
-      const rawDelta =
-        e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
-      if (!Number.isFinite(rawDelta) || rawDelta === 0) return;
+      if (!el || !Number.isFinite(factor) || factor <= 0 || Math.abs(factor - 1) < 0.0005) return;
 
       if (isFlowDoc) {
-        epubWheelAccumRef.current += rawDelta;
-        if (Math.abs(epubWheelAccumRef.current) < 40) return;
-        const step = epubWheelAccumRef.current < 0 ? 1 : -1;
-        epubWheelAccumRef.current = 0;
-        const oldFs = epubFontRef.current;
-        const nextFs = Math.min(34, Math.max(12, oldFs + step));
-        if (nextFs !== oldFs) onUpdateSettingsRef.current({ fontSize: nextFs });
+        const scaled = epubFontRef.current * factor;
+        const nextFs = Math.min(34, Math.max(12, Math.round(scaled)));
+        if (nextFs !== epubFontRef.current) {
+          epubFontRef.current = nextFs;
+          onUpdateSettingsRef.current({ fontSize: nextFs });
+        }
         return;
       }
 
-      // Smooth exponential zoom works identically for mouse wheel (±100) and tiny trackpad pinch deltas (±0.5..±8)
-      const factor = Math.max(0.75, Math.min(1.35, Math.exp(-rawDelta * 0.0055)));
+      const safeFactor = Math.max(0.7, Math.min(1.45, factor));
       const oldZoom = pdfZoomRef.current;
-      const rawNext = Math.min(3.5, Math.max(0.4, oldZoom * factor));
+      const rawNext = Math.min(3.5, Math.max(0.4, oldZoom * safeFactor));
       if (Math.abs(rawNext - oldZoom) < 0.0005) return;
       pdfZoomRef.current = rawNext;
       const nextZoom = Math.round(rawNext * 1000) / 1000;
@@ -1027,9 +1017,9 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
 
       if (targetBox) {
         const boxRect = targetBox.getBoundingClientRect();
-        const fx = (e.clientX - boxRect.left) / Math.max(1, boxRect.width);
-        const fy = (e.clientY - boxRect.top) / Math.max(1, boxRect.height);
-        zoomAnchorRef.current = { fx, fy, clientX: e.clientX, clientY: e.clientY };
+        const fx = (clientX - boxRect.left) / Math.max(1, boxRect.width);
+        const fy = (clientY - boxRect.top) / Math.max(1, boxRect.height);
+        zoomAnchorRef.current = { fx, fy, clientX, clientY };
       }
 
       onUpdateSettingsRef.current({ pdfZoom: nextZoom });
@@ -1050,9 +1040,138 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       }
     };
 
+    // 1. Ctrl+Wheel (mouse) and Precision Touchpad pinch (Windows/Linux/Chrome/WebView2)
+    const handleWheel = (e: WheelEvent) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      e.preventDefault();
+      e.stopPropagation();
+
+      const rawDelta =
+        e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
+      if (!Number.isFinite(rawDelta) || rawDelta === 0) return;
+
+      if (isFlowDoc) {
+        epubWheelAccumRef.current += rawDelta;
+        if (Math.abs(epubWheelAccumRef.current) < 40) return;
+        const step = epubWheelAccumRef.current < 0 ? 1 : -1;
+        epubWheelAccumRef.current = 0;
+        const oldFs = epubFontRef.current;
+        const nextFs = Math.min(34, Math.max(12, oldFs + step));
+        if (nextFs !== oldFs) onUpdateSettingsRef.current({ fontSize: nextFs });
+        return;
+      }
+
+      const factor = Math.exp(-rawDelta * 0.006);
+      applyZoomFactor(factor, e.clientX, e.clientY);
+    };
+
+    // 2. macOS Safari / WKWebView native trackpad pinch (gesture* events)
+    let lastGestureScale = 1;
+    const handleGestureStart = (e: Event) => {
+      e.preventDefault();
+      lastGestureScale = Number((e as any).scale) || 1;
+    };
+    const handleGestureChange = (e: Event) => {
+      e.preventDefault();
+      const scale = Number((e as any).scale) || 1;
+      const ratio = scale / Math.max(0.01, lastGestureScale);
+      lastGestureScale = scale;
+      const cx = Number((e as any).clientX) || window.innerWidth / 2;
+      const cy = Number((e as any).clientY) || window.innerHeight / 2;
+      applyZoomFactor(ratio, cx, cy);
+    };
+
+    // 3. Touchscreen 2-finger pinch (Windows tablets, Linux touch, phones, touch laptops)
+    let lastTouchDist = 0;
+    const getTouchPair = (touches: TouchList) => {
+      const a = touches[0];
+      const b = touches[1];
+      return {
+        dist: Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY),
+        cx: (a.clientX + b.clientX) / 2,
+        cy: (a.clientY + b.clientY) / 2,
+      };
+    };
+    const handleTouchStart = (e: TouchEvent) => {
+      if (e.touches.length === 2) {
+        lastTouchDist = getTouchPair(e.touches).dist;
+      }
+    };
+    const handleTouchMove = (e: TouchEvent) => {
+      if (e.touches.length !== 2) return;
+      const { dist, cx, cy } = getTouchPair(e.touches);
+      if (lastTouchDist > 10 && dist > 10) {
+        e.preventDefault();
+        e.stopPropagation();
+        applyZoomFactor(dist / lastTouchDist, cx, cy);
+      }
+      lastTouchDist = dist;
+    };
+    const handleTouchEnd = (e: TouchEvent) => {
+      if (e.touches.length < 2) lastTouchDist = 0;
+    };
+
+    // 4. Pointer-based 2-finger pinch fallback (Windows WebView2 touchscreens)
+    const activeTouchPointers = new Map<number, { x: number; y: number }>();
+    let lastPointerDist = 0;
+    const getPointerPair = () => {
+      const vals = Array.from(activeTouchPointers.values());
+      const a = vals[0];
+      const b = vals[1];
+      return {
+        dist: Math.hypot(b.x - a.x, b.y - a.y),
+        cx: (a.x + b.x) / 2,
+        cy: (a.y + b.y) / 2,
+      };
+    };
+    const handlePointerDown = (e: PointerEvent) => {
+      if (e.pointerType !== 'touch') return;
+      activeTouchPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (activeTouchPointers.size === 2) {
+        lastPointerDist = getPointerPair().dist;
+      }
+    };
+    const handlePointerMove = (e: PointerEvent) => {
+      if (e.pointerType !== 'touch' || !activeTouchPointers.has(e.pointerId)) return;
+      activeTouchPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (activeTouchPointers.size === 2) {
+        const { dist, cx, cy } = getPointerPair();
+        if (lastPointerDist > 10 && dist > 10) {
+          applyZoomFactor(dist / lastPointerDist, cx, cy);
+        }
+        lastPointerDist = dist;
+      }
+    };
+    const handlePointerUp = (e: PointerEvent) => {
+      if (e.pointerType !== 'touch') return;
+      activeTouchPointers.delete(e.pointerId);
+      if (activeTouchPointers.size < 2) lastPointerDist = 0;
+    };
+
     window.addEventListener('wheel', handleWheel, { passive: false, capture: true });
+    window.addEventListener('gesturestart', handleGestureStart, { passive: false });
+    window.addEventListener('gesturechange', handleGestureChange, { passive: false });
+    window.addEventListener('touchstart', handleTouchStart, { passive: true });
+    window.addEventListener('touchmove', handleTouchMove, { passive: false });
+    window.addEventListener('touchend', handleTouchEnd, { passive: true });
+    window.addEventListener('touchcancel', handleTouchEnd, { passive: true });
+    window.addEventListener('pointerdown', handlePointerDown, { passive: true });
+    window.addEventListener('pointermove', handlePointerMove, { passive: true });
+    window.addEventListener('pointerup', handlePointerUp, { passive: true });
+    window.addEventListener('pointercancel', handlePointerUp, { passive: true });
+
     return () => {
       window.removeEventListener('wheel', handleWheel, { capture: true });
+      window.removeEventListener('gesturestart', handleGestureStart);
+      window.removeEventListener('gesturechange', handleGestureChange);
+      window.removeEventListener('touchstart', handleTouchStart);
+      window.removeEventListener('touchmove', handleTouchMove);
+      window.removeEventListener('touchend', handleTouchEnd);
+      window.removeEventListener('touchcancel', handleTouchEnd);
+      window.removeEventListener('pointerdown', handlePointerDown);
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('pointercancel', handlePointerUp);
     };
   }, [isActive, isFlowDoc, settings.layout]);
 
