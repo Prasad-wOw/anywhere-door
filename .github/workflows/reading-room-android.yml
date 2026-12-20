@@ -23,13 +23,24 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - uses: android-actions/setup-android@v3
-
-      - name: Install Android NDK
+      - name: Configure Android SDK & NDK
         run: |
-          yes | sdkmanager --licenses > /dev/null
-          sdkmanager "ndk;26.3.11579264" "platforms;android-34" "build-tools;34.0.0"
-          echo "NDK_HOME=$ANDROID_SDK_ROOT/ndk/26.3.11579264" >> $GITHUB_ENV
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> $GITHUB_ENV
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> $GITHUB_ENV
+          SDKMANAGER=$(find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f 2>/dev/null | sort -V | tail -n 1)
+          echo "Using sdkmanager: $SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          if [ -d "$SDK_ROOT/ndk" ]; then
+            EXISTING_NDK=$(find "$SDK_ROOT/ndk" -maxdepth 1 -mindepth 1 -type d | sort -V | tail -n 1)
+          fi
+          if [ -z "$EXISTING_NDK" ]; then
+            "$SDKMANAGER" "ndk;26.3.11579264"
+            EXISTING_NDK="$SDK_ROOT/ndk/26.3.11579264"
+          fi
+          "$SDKMANAGER" "platforms;android-34" "build-tools;34.0.0"
+          echo "NDK_HOME=$EXISTING_NDK" >> $GITHUB_ENV
+          echo "Using NDK_HOME: $EXISTING_NDK"
 
       - uses: dtolnay/rust-toolchain@stable
         with:
