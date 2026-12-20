@@ -157,6 +157,22 @@ function mergeLibraryState(
     shelves.splice(1, 0, { ...DEFAULT_SHELVES[1] });
   }
 
+  let applyV2Defaults = false;
+  try {
+    if (!localStorage.getItem('reading_room_defaults_v2')) {
+      applyV2Defaults = true;
+      localStorage.setItem('reading_room_defaults_v2', '1');
+    }
+  } catch {
+    // ignore storage errors
+  }
+
+  const migratedReader: ReaderSettings = {
+    ...DEFAULT_READER_SETTINGS,
+    ...(raw.reader || {}),
+    ...(applyV2Defaults ? { theme: 'slate', layout: 'scroll' } : {}),
+  };
+
   return {
     shelves,
     activeShelfId:
@@ -164,7 +180,7 @@ function mergeLibraryState(
         ? raw.activeShelfId
         : DEFAULT_SHELF_ID,
     shelfView: { ...DEFAULT_SHELF_VIEW, ...(raw.shelfView || {}) },
-    reader: { ...DEFAULT_READER_SETTINGS, ...(raw.reader || {}) },
+    reader: migratedReader,
     books: Array.isArray(raw.books) ? raw.books : [],
     dailyReadSeconds:
       raw.dailyReadSeconds && typeof raw.dailyReadSeconds === 'object'
@@ -178,7 +194,11 @@ function mergeLibraryState(
             type: t.type,
             bookId: t.type === 'book' && typeof t.bookId === 'string' ? t.bookId : undefined,
             readerSettings: t.readerSettings
-              ? { ...DEFAULT_READER_SETTINGS, ...t.readerSettings }
+              ? {
+                  ...DEFAULT_READER_SETTINGS,
+                  ...t.readerSettings,
+                  ...(applyV2Defaults ? { theme: 'slate', layout: 'scroll' } : {}),
+                }
               : undefined,
           }))
       : undefined,

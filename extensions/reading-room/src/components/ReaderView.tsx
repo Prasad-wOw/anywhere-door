@@ -508,6 +508,63 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   const epubPaginatedRef = useRef<HTMLDivElement>(null);
   const pdfZoomRef = useRef(settings.pdfZoom);
   pdfZoomRef.current = settings.pdfZoom;
+  const [viewportSize, setViewportSize] = useState<{ w: number; h: number }>({
+    w: 960,
+    h: 720,
+  });
+
+  useEffect(() => {
+    const el = contentViewportRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const measure = () => {
+      const w = el.clientWidth;
+      const h = el.clientHeight;
+      if (w > 100 && h > 100) {
+        setViewportSize((prev) =>
+          Math.abs(prev.w - w) < 2 && Math.abs(prev.h - h) < 2 ? prev : { w, h }
+        );
+      }
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [isActive]);
+
+  const getAdaptivePageZoom = useCallback(
+    (pageSize: { width: number; height: number }, mode: 'scroll' | 'page' | 'spread') => {
+      const pw = Math.max(1, pageSize.width);
+      const ph = Math.max(1, pageSize.height);
+      const userScale = Math.max(0.35, settings.pdfZoom / 1.2);
+      const availW = Math.max(260, viewportSize.w - (mode === 'spread' ? 96 : 84));
+      const availH = Math.max(260, viewportSize.h - 48);
+
+      let baseFit = availW / pw;
+      if (mode === 'scroll') {
+        // Fit comfortably inside width while capping overly tall tiny-width pages
+        const maxScrollWidth = Math.min(availW, 920);
+        baseFit = maxScrollWidth / pw;
+      } else if (mode === 'page') {
+        baseFit = Math.min(availW / pw, availH / ph);
+      } else {
+        // Two-page spread
+        baseFit = Math.min((availW / 2 - 4) / pw, availH / ph);
+      }
+
+      // Clamp extremes so tiny or huge documents remain readable
+      const clampedBase = Math.max(0.15, Math.min(3.5, baseFit));
+      return Math.round(clampedBase * userScale * 1000) / 1000;
+    },
+    [viewportSize.w, viewportSize.h, settings.pdfZoom]
+  );
+
+  const handleFitToPage = useCallback(() => {
+    onUpdateSettings({ pdfZoom: 1.2 });
+    const el = contentViewportRef.current;
+    if (el) {
+      el.scrollTo({ left: 0, behavior: 'smooth' });
+    }
+  }, [onUpdateSettings]);
 
   // DOCX & PPTX behave identically to fixed-page PDFs (slides = pages, docx pages = pages)
   const isPagedDoc = book.format === 'pdf' || book.format === 'docx' || book.format === 'pptx';
@@ -1914,7 +1971,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                         docId={book.id}
                         pageNumber={p}
                         pageSize={pdfDoc.pageSizes[p - 1] || { width: 612, height: 792 }}
-                        zoom={settings.pdfZoom}
+                        zoom={getAdaptivePageZoom(pdfDoc.pageSizes[p - 1] || { width: 612, height: 792 }, 'scroll')}
                         visible={visiblePdfPages.has(p) || p <= 3}
                         showPageBadge={true}
                         highlights={book.highlights}
@@ -1930,7 +1987,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                       <OfficePageCanvas
                         key={p}
                         page={officePages[p - 1]}
-                        zoom={settings.pdfZoom}
+                        zoom={getAdaptivePageZoom(officePages[p - 1], 'scroll')}
                         showPageBadge={true}
                         highlights={book.highlights}
                         strokes={book.strokes || []}
@@ -1979,7 +2036,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                         docId={book.id}
                         pageNumber={num}
                         pageSize={pdfDoc.pageSizes[num - 1] || { width: 612, height: 792 }}
-                        zoom={settings.pdfZoom * 0.88}
+                        zoom={getAdaptivePageZoom(pdfDoc.pageSizes[num - 1] || { width: 612, height: 792 }, 'spread')}
                         showPageBadge={false}
                         highlights={book.highlights}
                         strokes={book.strokes || []}
@@ -1993,7 +2050,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                     ) : (
                       <OfficePageCanvas
                         page={officePages[num - 1]}
-                        zoom={settings.pdfZoom * 0.88}
+                        zoom={getAdaptivePageZoom(officePages[num - 1], 'spread')}
                         showPageBadge={false}
                         highlights={book.highlights}
                         strokes={book.strokes || []}
@@ -2017,7 +2074,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                   docId={book.id}
                   pageNumber={pdfPage}
                   pageSize={pdfDoc.pageSizes[pdfPage - 1] || { width: 612, height: 792 }}
-                  zoom={settings.pdfZoom}
+                  zoom={getAdaptivePageZoom(pdfDoc.pageSizes[pdfPage - 1] || { width: 612, height: 792 }, 'page')}
                   showPageBadge={true}
                   highlights={book.highlights}
                   strokes={book.strokes || []}
@@ -2031,7 +2088,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
               ) : (
                 <OfficePageCanvas
                   page={officePages[pdfPage - 1] || officePages[0]}
-                  zoom={settings.pdfZoom}
+                  zoom={getAdaptivePageZoom(officePages[pdfPage - 1] || officePages[0], 'page')}
                   showPageBadge={true}
                   highlights={book.highlights}
                   strokes={book.strokes || []}
@@ -2047,6 +2104,20 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
           ) : null}
 
           </main>
+
+          {/* Bottom-left Fit-to-Page button when zoomed in/out past natural fit */}
+          {isPagedDoc && pdfDoc && Math.abs(settings.pdfZoom - 1.2) > 0.08 && (
+            <button
+              type="button"
+              className="rr-fit-page-btn"
+              onClick={handleFitToPage}
+              title="Fit to page (Ctrl+0)"
+              aria-label="Fit to page"
+            >
+              <Minimize2 size={14} />
+              <span>{Math.round((settings.pdfZoom / 1.2) * 100)}% · Fit</span>
+            </button>
+          )}
 
           {/* Side Page-Flip Floating Arrows — pinned outside scrolling viewport so zoom never moves them */}
           {settings.layout !== 'scroll' && !loading && !error && (
