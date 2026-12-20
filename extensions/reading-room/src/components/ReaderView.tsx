@@ -977,14 +977,16 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     }
   };
 
-  // Cursor-anchored Book/PDF Zoom on Ctrl+Wheel / Trackpad pinch (never zooms Chrome UI)
+  // Cursor-anchored Book/PDF Zoom on Ctrl+Wheel / Trackpad pinch (never zooms Chrome/WebView2 UI)
   const epubFontRef = useRef(settings.fontSize);
   epubFontRef.current = settings.fontSize;
+  const onUpdateSettingsRef = useRef(onUpdateSettings);
+  onUpdateSettingsRef.current = onUpdateSettings;
+  const epubWheelAccumRef = useRef(0);
 
   useEffect(() => {
     if (!isActive) return;
 
-    let pinchAccum = 0;
     const handleWheel = (e: WheelEvent) => {
       if (!(e.ctrlKey || e.metaKey)) return;
       e.preventDefault();
@@ -993,26 +995,25 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       const el = contentViewportRef.current;
       if (!el) return;
 
+      const rawDelta =
+        e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
+      if (!Number.isFinite(rawDelta) || rawDelta === 0) return;
+
       if (isFlowDoc) {
+        epubWheelAccumRef.current += rawDelta;
+        if (Math.abs(epubWheelAccumRef.current) < 40) return;
+        const step = epubWheelAccumRef.current < 0 ? 1 : -1;
+        epubWheelAccumRef.current = 0;
         const oldFs = epubFontRef.current;
-        const step = e.deltaY < 0 ? 1 : -1;
         const nextFs = Math.min(34, Math.max(12, oldFs + step));
-        if (nextFs !== oldFs) onUpdateSettings({ fontSize: nextFs });
+        if (nextFs !== oldFs) onUpdateSettingsRef.current({ fontSize: nextFs });
         return;
       }
 
-      // Smoothly handle both discrete mouse wheel notches and fine trackpad pinch deltas
-      const rawDelta =
-        e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
-      pinchAccum += rawDelta;
-      if (Math.abs(pinchAccum) < 8) return;
-
-      const zoomSteps = Math.max(-4, Math.min(4, -pinchAccum / 100));
-      pinchAccum = 0;
-
+      // Smooth exponential zoom works identically for mouse wheel (±100) and trackpad pinch (±1..±8)
+      const factor = Math.max(0.75, Math.min(1.35, Math.exp(-rawDelta * 0.004)));
       const oldZoom = pdfZoomRef.current;
-      const factor = Math.pow(1.12, zoomSteps === 0 ? (rawDelta < 0 ? 1 : -1) : zoomSteps);
-      const nextZoom = Math.min(2.8, Math.max(0.5, Math.round(oldZoom * factor * 100) / 100));
+      const nextZoom = Math.min(3.5, Math.max(0.4, Math.round(oldZoom * factor * 100) / 100));
       if (Math.abs(nextZoom - oldZoom) < 0.005) return;
 
       const targetBox =
@@ -1027,13 +1028,17 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
         zoomAnchorRef.current = { fx, fy, clientX: e.clientX, clientY: e.clientY };
       }
 
-      onUpdateSettings({ pdfZoom: nextZoom });
+      onUpdateSettingsRef.current({ pdfZoom: nextZoom });
 
       if (settings.layout !== 'book' && targetBox) {
         requestAnimationFrame(() => {
           const anchor = zoomAnchorRef.current;
           if (!anchor) return;
-          const newRect = targetBox.getBoundingClientRect();
+          const liveBox =
+            el.querySelector<HTMLElement>('.rr-pdf-spread-pair') ||
+            el.querySelector<HTMLElement>('.rr-pdf-stage');
+          if (!liveBox) return;
+          const newRect = liveBox.getBoundingClientRect();
           el.scrollLeft += newRect.left + anchor.fx * newRect.width - anchor.clientX;
           el.scrollTop += newRect.top + anchor.fy * newRect.height - anchor.clientY;
           zoomAnchorRef.current = null;
@@ -1042,12 +1047,10 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     };
 
     window.addEventListener('wheel', handleWheel, { passive: false, capture: true });
-    document.addEventListener('wheel', handleWheel, { passive: false, capture: true });
     return () => {
       window.removeEventListener('wheel', handleWheel, { capture: true });
-      document.removeEventListener('wheel', handleWheel, { capture: true });
     };
-  }, [isActive, isFlowDoc, settings.layout, onUpdateSettings]);
+  }, [isActive, isFlowDoc, settings.layout]);
 
   // Keyboard navigation + capture Ctrl +/-/0 PDF zoom
   useEffect(() => {
