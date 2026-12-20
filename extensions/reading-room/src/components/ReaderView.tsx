@@ -1010,11 +1010,13 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
         return;
       }
 
-      // Smooth exponential zoom works identically for mouse wheel (±100) and trackpad pinch (±1..±8)
-      const factor = Math.max(0.75, Math.min(1.35, Math.exp(-rawDelta * 0.004)));
+      // Smooth exponential zoom works identically for mouse wheel (±100) and tiny trackpad pinch deltas (±0.5..±8)
+      const factor = Math.max(0.75, Math.min(1.35, Math.exp(-rawDelta * 0.0055)));
       const oldZoom = pdfZoomRef.current;
-      const nextZoom = Math.min(3.5, Math.max(0.4, Math.round(oldZoom * factor * 100) / 100));
-      if (Math.abs(nextZoom - oldZoom) < 0.005) return;
+      const rawNext = Math.min(3.5, Math.max(0.4, oldZoom * factor));
+      if (Math.abs(rawNext - oldZoom) < 0.0005) return;
+      pdfZoomRef.current = rawNext;
+      const nextZoom = Math.round(rawNext * 1000) / 1000;
 
       const targetBox =
         el.querySelector<HTMLElement>('.rr-stf-book-root') ||
