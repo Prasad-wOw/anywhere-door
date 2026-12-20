@@ -1,6 +1,6 @@
 [package]
 name = "reading-room"
-version = "1.0.7"
+version = "1.0.8"
 description = "Anywhere Door Reading Room — Standalone PDF, EPUB, DOCX & PPTX reader"
 authors = ["Anywhere Door"]
 edition = "2021"
