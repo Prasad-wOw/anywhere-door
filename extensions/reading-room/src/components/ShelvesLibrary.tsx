@@ -478,7 +478,13 @@ export const ShelvesLibrary: React.FC<ShelvesLibraryProps> = ({
         )}
         {filteredBooks.length === 0 ? (
           <div className="rr-empty-shelf">
-            <BookOpen size={42} className="rr-empty-icon" />
+            <img
+              src="./icons/icon-128.png"
+              alt="Reading Room"
+              width={64}
+              height={64}
+              className="rr-empty-brand-icon"
+            />
             <h2>
               {shelfBooksAll.length === 0
                 ? activeShelf.id === DEFAULT_SHELF_ID

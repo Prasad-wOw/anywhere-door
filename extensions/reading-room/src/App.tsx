@@ -1164,9 +1164,18 @@ export const App: React.FC = () => {
                   onClick={() => setActiveTabId(tab.id)}
                 >
                   {book ? (
-                    <BookOpen size={12} className="rr-app-tab-icon is-book" />
+                    <BookOpen
+                      size={13}
+                      className={`rr-app-tab-icon is-book is-${book.format}`}
+                    />
                   ) : (
-                    <Library size={12} className="rr-app-tab-icon" />
+                    <img
+                      src="./icons/icon-32.png"
+                      alt=""
+                      width={14}
+                      height={14}
+                      className="rr-app-tab-icon rr-app-brand-img"
+                    />
                   )}
                   <span className="rr-app-tab-title">{label}</span>
                   {isDirty && (
@@ -1176,11 +1185,6 @@ export const App: React.FC = () => {
                   )}
                   {isSplitPane && (
                     <Columns2 size={10} className="rr-app-tab-split-dot" />
-                  )}
-                  {book && (
-                    <span className={`rr-app-tab-fmt is-${book.format}`}>
-                      {book.format.toUpperCase()}
-                    </span>
                   )}
                 </button>
                 <button

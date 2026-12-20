@@ -444,10 +444,10 @@ export const StPageFlipBook = React.forwardRef<StPageFlipBookHandle, StPageFlipB
       ref,
       () => ({
         flipNext: () => {
-          pageFlipRef.current?.flipNext();
+          pageFlipRef.current?.flipNext('bottom');
         },
         flipPrev: () => {
-          pageFlipRef.current?.flipPrev();
+          pageFlipRef.current?.flipPrev('bottom');
         },
         flipToPage: (idx: number) => {
           const pf = pageFlipRef.current;
@@ -859,11 +859,11 @@ export const StPageFlipBook = React.forwardRef<StPageFlipBookHandle, StPageFlipB
         const centerOneBased = centerIdx + 1;
         const order = [
           centerOneBased,
+          centerOneBased - 1,
           centerOneBased + 1,
+          centerOneBased - 2,
           centerOneBased + 2,
           centerOneBased + 3,
-          centerOneBased - 1,
-          centerOneBased - 2,
         ];
         for (const p of order) {
           if (cancelled) return;
@@ -874,6 +874,11 @@ export const StPageFlipBook = React.forwardRef<StPageFlipBookHandle, StPageFlipB
       if (format === 'pdf') {
         void warmNearbyPdfPages(startIdx);
       }
+
+      pf.on('changeState', (ev) => {
+        const flipping = ev.data === 'flipping' || ev.data === 'user_fold';
+        bookEl.classList.toggle('is-flipping', flipping);
+      });
 
       pf.on('flip', (e) => {
         const idx = typeof e.data === 'number' ? e.data : pf.getCurrentPageIndex();
