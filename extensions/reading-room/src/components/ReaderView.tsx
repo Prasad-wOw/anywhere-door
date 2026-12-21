@@ -979,18 +979,24 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     }
   };
 
-  // Clean, standard zoom pipeline — NEVER interferes with normal scrolling.
-  // Supports: Ctrl/Cmd+Wheel, Windows/Linux touchpad pinch, macOS gesturechange, and 2-finger touch pinch.
+  // Standard zoom pipeline:
+  // - Never mutates scrollTop / scrollLeft in JS (relies on native CSS overflow-anchor: auto).
+  // - Never touches plain scroll events (ctrlKey=false, 1-finger touch).
+  // - Scoped cleanly to gestures inside the reader viewport.
   const epubFontRef = useRef(settings.fontSize);
   epubFontRef.current = settings.fontSize;
   const onUpdateSettingsRef = useRef(onUpdateSettings);
   onUpdateSettingsRef.current = onUpdateSettings;
-  const lastZoomRatioRef = useRef<{ scrollRatioY: number; scrollRatioX: number } | null>(null);
   const wheelPendingZoomRef = useRef<number | null>(null);
   const zoomRafRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (!isActive) return;
+
+    const isInsideViewport = (target: EventTarget | null) => {
+      const el = contentViewportRef.current;
+      return Boolean(el && target instanceof Node && el.contains(target));
+    };
 
     const scheduleZoomCommit = (nextZoom: number) => {
       wheelPendingZoomRef.current = nextZoom;
@@ -1000,14 +1006,6 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
         const target = wheelPendingZoomRef.current;
         wheelPendingZoomRef.current = null;
         if (target === null) return;
-
-        const el = contentViewportRef.current;
-        if (el && settings.layout !== 'book') {
-          lastZoomRatioRef.current = {
-            scrollRatioY: el.scrollTop / Math.max(1, el.scrollHeight),
-            scrollRatioX: el.scrollLeft / Math.max(1, el.scrollWidth),
-          };
-        }
         onUpdateSettingsRef.current({ pdfZoom: target });
       });
     };
@@ -1032,11 +1030,12 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       scheduleZoomCommit(Math.round(rawNext * 1000) / 1000);
     };
 
-    // 1. Ctrl/Cmd + Mouse Wheel OR Precision Touchpad pinch (ctrlKey=true, deltaY!=0)
-    //    Plain wheel scrolling (ctrlKey=false) is NEVER touched or prevented.
+    // 1. Ctrl/Cmd + Wheel OR Precision Touchpad pinch (ctrlKey=true)
     const handleWheel = (e: WheelEvent) => {
       if (!(e.ctrlKey || e.metaKey)) return;
+      if (!isInsideViewport(e.target)) return;
       e.preventDefault();
+      e.stopPropagation();
 
       const rawDelta =
         e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
@@ -1057,10 +1056,12 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     // 2. macOS Safari / WKWebView native trackpad pinch
     let lastGestureScale = 1;
     const handleGestureStart = (e: Event) => {
+      if (!isInsideViewport(e.target)) return;
       e.preventDefault();
       lastGestureScale = Number((e as any).scale) || 1;
     };
     const handleGestureChange = (e: Event) => {
+      if (!isInsideViewport(e.target)) return;
       e.preventDefault();
       const scale = Number((e as any).scale) || 1;
       const ratio = scale / Math.max(0.01, lastGestureScale);
@@ -1068,7 +1069,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       applyZoomFactor(ratio);
     };
 
-    // 3. Single, clean touchscreen 2-finger pinch (1-finger scrolling is NEVER prevented)
+    // 3. Clean touchscreen 2-finger pinch (1-finger scrolling is NEVER prevented)
     let lastTouchDist = 0;
     const touchDist = (touches: TouchList) =>
       Math.hypot(
@@ -1081,6 +1082,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     const handleTouchMove = (e: TouchEvent) => {
       if (e.touches.length !== 2) return;
       e.preventDefault();
+      e.stopPropagation();
       const dist = touchDist(e.touches);
       if (lastTouchDist > 12 && dist > 12) {
         applyZoomFactor(dist / lastTouchDist);
@@ -1117,17 +1119,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
         viewportEl.removeEventListener('touchcancel', handleTouchEnd);
       }
     };
-  }, [isActive, isFlowDoc, settings.layout]);
-
-  // Preserve reading position proportionally whenever pdfZoom changes (zero scroll jumps)
-  useEffect(() => {
-    const ratio = lastZoomRatioRef.current;
-    const el = contentViewportRef.current;
-    if (!ratio || !el || settings.layout === 'book') return;
-    lastZoomRatioRef.current = null;
-    el.scrollTop = Math.round(ratio.scrollRatioY * el.scrollHeight);
-    el.scrollLeft = Math.round(ratio.scrollRatioX * el.scrollWidth);
-  }, [settings.pdfZoom, settings.layout]);
+  }, [isActive, isFlowDoc]);
 
   // Keyboard navigation + capture Ctrl +/-/0 PDF zoom
   useEffect(() => {
