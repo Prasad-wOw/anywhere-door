@@ -979,23 +979,44 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     }
   };
 
-  // Unified cursor/pinch-anchored zoom: Ctrl+Wheel, Windows/Linux touchpad pinch, macOS gesturechange, & 2-finger touch pinch
+  // Clean, standard zoom pipeline — NEVER interferes with normal scrolling.
+  // Supports: Ctrl/Cmd+Wheel, Windows/Linux touchpad pinch, macOS gesturechange, and 2-finger touch pinch.
   const epubFontRef = useRef(settings.fontSize);
   epubFontRef.current = settings.fontSize;
   const onUpdateSettingsRef = useRef(onUpdateSettings);
   onUpdateSettingsRef.current = onUpdateSettings;
-  const epubWheelAccumRef = useRef(0);
+  const lastZoomRatioRef = useRef<{ scrollRatioY: number; scrollRatioX: number } | null>(null);
+  const wheelPendingZoomRef = useRef<number | null>(null);
+  const zoomRafRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (!isActive) return;
 
-    const applyZoomFactor = (factor: number, clientX: number, clientY: number) => {
-      const el = contentViewportRef.current;
-      if (!el || !Number.isFinite(factor) || factor <= 0 || Math.abs(factor - 1) < 0.0005) return;
+    const scheduleZoomCommit = (nextZoom: number) => {
+      wheelPendingZoomRef.current = nextZoom;
+      if (zoomRafRef.current !== null) return;
+      zoomRafRef.current = requestAnimationFrame(() => {
+        zoomRafRef.current = null;
+        const target = wheelPendingZoomRef.current;
+        wheelPendingZoomRef.current = null;
+        if (target === null) return;
+
+        const el = contentViewportRef.current;
+        if (el && settings.layout !== 'book') {
+          lastZoomRatioRef.current = {
+            scrollRatioY: el.scrollTop / Math.max(1, el.scrollHeight),
+            scrollRatioX: el.scrollLeft / Math.max(1, el.scrollWidth),
+          };
+        }
+        onUpdateSettingsRef.current({ pdfZoom: target });
+      });
+    };
+
+    const applyZoomFactor = (factor: number) => {
+      if (!Number.isFinite(factor) || factor <= 0 || Math.abs(factor - 1) < 0.001) return;
 
       if (isFlowDoc) {
-        const scaled = epubFontRef.current * factor;
-        const nextFs = Math.min(34, Math.max(12, Math.round(scaled)));
+        const nextFs = Math.min(34, Math.max(12, Math.round(epubFontRef.current * factor)));
         if (nextFs !== epubFontRef.current) {
           epubFontRef.current = nextFs;
           onUpdateSettingsRef.current({ fontSize: nextFs });
@@ -1003,69 +1024,37 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
         return;
       }
 
-      const safeFactor = Math.max(0.7, Math.min(1.45, factor));
+      const safeFactor = Math.max(0.75, Math.min(1.35, factor));
       const oldZoom = pdfZoomRef.current;
-      const rawNext = Math.min(3.5, Math.max(0.4, oldZoom * safeFactor));
-      if (Math.abs(rawNext - oldZoom) < 0.0005) return;
+      const rawNext = Math.min(3.0, Math.max(0.5, oldZoom * safeFactor));
+      if (Math.abs(rawNext - oldZoom) < 0.001) return;
       pdfZoomRef.current = rawNext;
-      const nextZoom = Math.round(rawNext * 1000) / 1000;
-
-      const targetBox =
-        el.querySelector<HTMLElement>('.rr-stf-book-root') ||
-        el.querySelector<HTMLElement>('.rr-pdf-spread-pair') ||
-        el.querySelector<HTMLElement>('.rr-pdf-stage');
-
-      if (targetBox) {
-        const boxRect = targetBox.getBoundingClientRect();
-        const fx = (clientX - boxRect.left) / Math.max(1, boxRect.width);
-        const fy = (clientY - boxRect.top) / Math.max(1, boxRect.height);
-        zoomAnchorRef.current = { fx, fy, clientX, clientY };
-      }
-
-      onUpdateSettingsRef.current({ pdfZoom: nextZoom });
-
-      if (settings.layout !== 'book' && targetBox) {
-        requestAnimationFrame(() => {
-          const anchor = zoomAnchorRef.current;
-          if (!anchor) return;
-          const liveBox =
-            el.querySelector<HTMLElement>('.rr-pdf-spread-pair') ||
-            el.querySelector<HTMLElement>('.rr-pdf-stage');
-          if (!liveBox) return;
-          const newRect = liveBox.getBoundingClientRect();
-          el.scrollLeft += newRect.left + anchor.fx * newRect.width - anchor.clientX;
-          el.scrollTop += newRect.top + anchor.fy * newRect.height - anchor.clientY;
-          zoomAnchorRef.current = null;
-        });
-      }
+      scheduleZoomCommit(Math.round(rawNext * 1000) / 1000);
     };
 
-    // 1. Ctrl+Wheel (mouse) and Precision Touchpad pinch (Windows/Linux/Chrome/WebView2)
+    // 1. Ctrl/Cmd + Mouse Wheel OR Precision Touchpad pinch (ctrlKey=true, deltaY!=0)
+    //    Plain wheel scrolling (ctrlKey=false) is NEVER touched or prevented.
     const handleWheel = (e: WheelEvent) => {
       if (!(e.ctrlKey || e.metaKey)) return;
       e.preventDefault();
-      e.stopPropagation();
 
       const rawDelta =
         e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
       if (!Number.isFinite(rawDelta) || rawDelta === 0) return;
 
       if (isFlowDoc) {
-        epubWheelAccumRef.current += rawDelta;
-        if (Math.abs(epubWheelAccumRef.current) < 40) return;
-        const step = epubWheelAccumRef.current < 0 ? 1 : -1;
-        epubWheelAccumRef.current = 0;
-        const oldFs = epubFontRef.current;
-        const nextFs = Math.min(34, Math.max(12, oldFs + step));
-        if (nextFs !== oldFs) onUpdateSettingsRef.current({ fontSize: nextFs });
+        const nextFs = Math.min(34, Math.max(12, epubFontRef.current + (rawDelta < 0 ? 1 : -1)));
+        if (nextFs !== epubFontRef.current) {
+          epubFontRef.current = nextFs;
+          onUpdateSettingsRef.current({ fontSize: nextFs });
+        }
         return;
       }
 
-      const factor = Math.exp(-rawDelta * 0.006);
-      applyZoomFactor(factor, e.clientX, e.clientY);
+      applyZoomFactor(Math.exp(-rawDelta * 0.0045));
     };
 
-    // 2. macOS Safari / WKWebView native trackpad pinch (gesture* events)
+    // 2. macOS Safari / WKWebView native trackpad pinch
     let lastGestureScale = 1;
     const handleGestureStart = (e: Event) => {
       e.preventDefault();
@@ -1076,34 +1065,25 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       const scale = Number((e as any).scale) || 1;
       const ratio = scale / Math.max(0.01, lastGestureScale);
       lastGestureScale = scale;
-      const cx = Number((e as any).clientX) || window.innerWidth / 2;
-      const cy = Number((e as any).clientY) || window.innerHeight / 2;
-      applyZoomFactor(ratio, cx, cy);
+      applyZoomFactor(ratio);
     };
 
-    // 3. Touchscreen 2-finger pinch (Windows tablets, Linux touch, phones, touch laptops)
+    // 3. Single, clean touchscreen 2-finger pinch (1-finger scrolling is NEVER prevented)
     let lastTouchDist = 0;
-    const getTouchPair = (touches: TouchList) => {
-      const a = touches[0];
-      const b = touches[1];
-      return {
-        dist: Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY),
-        cx: (a.clientX + b.clientX) / 2,
-        cy: (a.clientY + b.clientY) / 2,
-      };
-    };
+    const touchDist = (touches: TouchList) =>
+      Math.hypot(
+        touches[1].clientX - touches[0].clientX,
+        touches[1].clientY - touches[0].clientY
+      );
     const handleTouchStart = (e: TouchEvent) => {
-      if (e.touches.length === 2) {
-        lastTouchDist = getTouchPair(e.touches).dist;
-      }
+      lastTouchDist = e.touches.length === 2 ? touchDist(e.touches) : 0;
     };
     const handleTouchMove = (e: TouchEvent) => {
       if (e.touches.length !== 2) return;
-      const { dist, cx, cy } = getTouchPair(e.touches);
-      if (lastTouchDist > 10 && dist > 10) {
-        e.preventDefault();
-        e.stopPropagation();
-        applyZoomFactor(dist / lastTouchDist, cx, cy);
+      e.preventDefault();
+      const dist = touchDist(e.touches);
+      if (lastTouchDist > 12 && dist > 12) {
+        applyZoomFactor(dist / lastTouchDist);
       }
       lastTouchDist = dist;
     };
@@ -1111,69 +1091,43 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       if (e.touches.length < 2) lastTouchDist = 0;
     };
 
-    // 4. Pointer-based 2-finger pinch fallback (Windows WebView2 touchscreens)
-    const activeTouchPointers = new Map<number, { x: number; y: number }>();
-    let lastPointerDist = 0;
-    const getPointerPair = () => {
-      const vals = Array.from(activeTouchPointers.values());
-      const a = vals[0];
-      const b = vals[1];
-      return {
-        dist: Math.hypot(b.x - a.x, b.y - a.y),
-        cx: (a.x + b.x) / 2,
-        cy: (a.y + b.y) / 2,
-      };
-    };
-    const handlePointerDown = (e: PointerEvent) => {
-      if (e.pointerType !== 'touch') return;
-      activeTouchPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      if (activeTouchPointers.size === 2) {
-        lastPointerDist = getPointerPair().dist;
-      }
-    };
-    const handlePointerMove = (e: PointerEvent) => {
-      if (e.pointerType !== 'touch' || !activeTouchPointers.has(e.pointerId)) return;
-      activeTouchPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      if (activeTouchPointers.size === 2) {
-        const { dist, cx, cy } = getPointerPair();
-        if (lastPointerDist > 10 && dist > 10) {
-          applyZoomFactor(dist / lastPointerDist, cx, cy);
-        }
-        lastPointerDist = dist;
-      }
-    };
-    const handlePointerUp = (e: PointerEvent) => {
-      if (e.pointerType !== 'touch') return;
-      activeTouchPointers.delete(e.pointerId);
-      if (activeTouchPointers.size < 2) lastPointerDist = 0;
-    };
-
+    const viewportEl = contentViewportRef.current;
     window.addEventListener('wheel', handleWheel, { passive: false, capture: true });
     window.addEventListener('gesturestart', handleGestureStart, { passive: false });
     window.addEventListener('gesturechange', handleGestureChange, { passive: false });
-    window.addEventListener('touchstart', handleTouchStart, { passive: true });
-    window.addEventListener('touchmove', handleTouchMove, { passive: false });
-    window.addEventListener('touchend', handleTouchEnd, { passive: true });
-    window.addEventListener('touchcancel', handleTouchEnd, { passive: true });
-    window.addEventListener('pointerdown', handlePointerDown, { passive: true });
-    window.addEventListener('pointermove', handlePointerMove, { passive: true });
-    window.addEventListener('pointerup', handlePointerUp, { passive: true });
-    window.addEventListener('pointercancel', handlePointerUp, { passive: true });
+    if (viewportEl) {
+      viewportEl.addEventListener('touchstart', handleTouchStart, { passive: true });
+      viewportEl.addEventListener('touchmove', handleTouchMove, { passive: false });
+      viewportEl.addEventListener('touchend', handleTouchEnd, { passive: true });
+      viewportEl.addEventListener('touchcancel', handleTouchEnd, { passive: true });
+    }
 
     return () => {
+      if (zoomRafRef.current !== null) {
+        cancelAnimationFrame(zoomRafRef.current);
+        zoomRafRef.current = null;
+      }
       window.removeEventListener('wheel', handleWheel, { capture: true });
       window.removeEventListener('gesturestart', handleGestureStart);
       window.removeEventListener('gesturechange', handleGestureChange);
-      window.removeEventListener('touchstart', handleTouchStart);
-      window.removeEventListener('touchmove', handleTouchMove);
-      window.removeEventListener('touchend', handleTouchEnd);
-      window.removeEventListener('touchcancel', handleTouchEnd);
-      window.removeEventListener('pointerdown', handlePointerDown);
-      window.removeEventListener('pointermove', handlePointerMove);
-      window.removeEventListener('pointerup', handlePointerUp);
-      window.removeEventListener('pointercancel', handlePointerUp);
+      if (viewportEl) {
+        viewportEl.removeEventListener('touchstart', handleTouchStart);
+        viewportEl.removeEventListener('touchmove', handleTouchMove);
+        viewportEl.removeEventListener('touchend', handleTouchEnd);
+        viewportEl.removeEventListener('touchcancel', handleTouchEnd);
+      }
     };
   }, [isActive, isFlowDoc, settings.layout]);
+
+  // Preserve reading position proportionally whenever pdfZoom changes (zero scroll jumps)
+  useEffect(() => {
+    const ratio = lastZoomRatioRef.current;
+    const el = contentViewportRef.current;
+    if (!ratio || !el || settings.layout === 'book') return;
+    lastZoomRatioRef.current = null;
+    el.scrollTop = Math.round(ratio.scrollRatioY * el.scrollHeight);
+    el.scrollLeft = Math.round(ratio.scrollRatioX * el.scrollWidth);
+  }, [settings.pdfZoom, settings.layout]);
 
   // Keyboard navigation + capture Ctrl +/-/0 PDF zoom
   useEffect(() => {

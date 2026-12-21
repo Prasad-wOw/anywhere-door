@@ -61,8 +61,38 @@ jobs:
         working-directory: extensions/reading-room
         run: npx tauri android build --apk --target aarch64
 
-      - name: Upload APK artifact
+      - name: Zipalign & Sign APK so Android can install it
+        run: |
+          BUILD_TOOLS=$(find "$ANDROID_HOME/build-tools" -maxdepth 1 -mindepth 1 -type d | sort -V | tail -n 1)
+          UNSIGNED_APK=$(find extensions/reading-room/src-tauri/gen/android/app/build/outputs/apk -name "*release-unsigned*.apk" | head -n 1)
+          if [ -z "$UNSIGNED_APK" ]; then
+            UNSIGNED_APK=$(find extensions/reading-room/src-tauri/gen/android/app/build/outputs/apk -name "*.apk" | head -n 1)
+          fi
+          echo "Found APK: $UNSIGNED_APK"
+          mkdir -p out-apk
+          if [[ "$UNSIGNED_APK" == *"unsigned"* ]]; then
+            keytool -genkeypair -v \
+              -keystore /tmp/rr-release.jks \
+              -alias readingroom \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass readingroom -keypass readingroom \
+              -dname "CN=Reading Room, O=Anywhere Door, C=US"
+            "$BUILD_TOOLS/zipalign" -f -p 4 "$UNSIGNED_APK" /tmp/rr-aligned.apk
+            "$BUILD_TOOLS/apksigner" sign \
+              --ks /tmp/rr-release.jks \
+              --ks-key-alias readingroom \
+              --ks-pass pass:readingroom \
+              --key-pass pass:readingroom \
+              --out out-apk/reading-room-arm64-signed.apk \
+              /tmp/rr-aligned.apk
+            "$BUILD_TOOLS/apksigner" verify --print-certs out-apk/reading-room-arm64-signed.apk
+          else
+            cp "$UNSIGNED_APK" out-apk/reading-room-arm64.apk
+          fi
+          ls -lh out-apk/
+
+      - name: Upload signed APK artifact
         uses: actions/upload-artifact@v5
         with:
           name: reading-room-android-apk
-          path: extensions/reading-room/src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+          path: out-apk/*.apk
